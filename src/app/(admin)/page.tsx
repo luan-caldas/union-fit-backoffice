@@ -23,12 +23,16 @@ async function getDashboardMetrics() {
       .or(`expiration_at.is.null,expiration_at.gt.${now}`),
   ])
 
+  if (usersResult.error) throw new Error("Erro ao carregar métricas.")
+  if (activeSubsResult.error) throw new Error("Erro ao carregar métricas.")
+
   const totalUsers = usersResult.count ?? 0
   const activeSubscriptions = activeSubsResult.count ?? 0
 
-  const { data: trainingsData } = await fetchAll((from, to) =>
+  const { data: trainingsData, error: trainingsError } = await fetchAll((from, to) =>
     admin.from("api.training").select("user_uuid").range(from, to)
   )
+  if (trainingsError) throw new Error("Erro ao carregar métricas.")
 
   const distinctUsersWithTraining = new Set(
     (trainingsData ?? []).map((t) => t.user_uuid).filter(Boolean)
