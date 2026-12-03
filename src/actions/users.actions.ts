@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { requireAdmin } from "@/lib/auth/require-admin"
 import type { Json } from "@/lib/supabase/database.types"
+import { fetchAll } from "@/lib/supabase/fetch-all"
 
 export type UserWithSubscription = {
   id: string
@@ -97,9 +98,9 @@ export async function getUsers(params: {
   }
 
   if (params.filter === "no-training") {
-    const { data: trainings } = await admin
-      .from("api.training")
-      .select("user_uuid")
+    const { data: trainings } = await fetchAll((from, to) =>
+      admin.from("api.training").select("user_uuid").range(from, to)
+    )
     const withTraining = [...new Set((trainings ?? []).map((t) => t.user_uuid).filter(Boolean))]
     if (withTraining.length) {
       query = query.not("id", "in", `(${withTraining.join(",")})`)
