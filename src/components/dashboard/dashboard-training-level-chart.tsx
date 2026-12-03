@@ -10,9 +10,9 @@ export function DashboardTrainingLevelChart() {
   const [animated, setAnimated] = useState(false)
 
   useEffect(() => {
-    setAnimated(false)
-    const id = setTimeout(() => setAnimated(true), 50)
-    return () => clearTimeout(id)
+    const resetId = setTimeout(() => setAnimated(false), 0)
+    const animId = setTimeout(() => setAnimated(true), 50)
+    return () => { clearTimeout(resetId); clearTimeout(animId) }
   }, [data])
 
   const total = (data ?? []).reduce((sum, p) => sum + p.count, 0)

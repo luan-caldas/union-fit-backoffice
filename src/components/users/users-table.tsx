@@ -55,7 +55,10 @@ export function UsersTable() {
   }, [search])
 
   // Reset page when filter changes
-  useEffect(() => { setPage(1) }, [filter])
+  useEffect(() => {
+    const t = setTimeout(() => setPage(1), 0)
+    return () => clearTimeout(t)
+  }, [filter])
 
   const { data, isLoading, isFetching } = useUsers({
     page,
