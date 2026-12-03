@@ -1,6 +1,7 @@
 "use server"
 
 import { requireAdmin } from "@/lib/auth/require-admin"
+import { fetchAll } from "@/lib/supabase/fetch-all"
 
 export type ChartPeriod = "4w" | "12w" | "6m"
 
@@ -79,8 +80,7 @@ function keyForDate(d: Date, period: ChartPeriod): string {
   return period === "6m" ? monthKey(d) : weekKey(d)
 }
 
-function groupByPeriod(dates: string[], period: ChartPeriod): TimeSeriesPoint[] {
-  const start = startOfPeriod(period)
+function groupByPeriod(dates: string[], period: ChartPeriod, start: Date): TimeSeriesPoint[] {
   const buckets = buildBuckets(period, start)
   const counts = new Map<string, number>(buckets.map((k) => [k, 0]))
 
@@ -107,37 +107,45 @@ export async function getNewTrainingsChart(period: ChartPeriod): Promise<TimeSer
   const admin = await requireAdmin()
   const start = startOfPeriod(period)
 
-  const { data, error } = await admin
-    .from("api.training")
-    .select("created_at")
-    .gte("created_at", start.toISOString())
+  const { data, error } = await fetchAll((from, to) =>
+    admin
+      .from("api.training")
+      .select("created_at")
+      .gte("created_at", start.toISOString())
+      .range(from, to)
+  )
 
   if (error) throw new Error("Erro ao carregar dados de treinos.")
 
-  return groupByPeriod((data ?? []).map((r) => r.created_at ?? ""), period)
+  return groupByPeriod((data ?? []).map((r) => r.created_at ?? ""), period, start)
 }
 
 export async function getNewSubscriptionsChart(period: ChartPeriod): Promise<TimeSeriesPoint[]> {
   const admin = await requireAdmin()
   const start = startOfPeriod(period)
 
-  const { data, error } = await admin
-    .from("user_subscriptions")
-    .select("last_event_at")
-    .eq("is_active", true)
-    .gte("last_event_at", start.toISOString())
+  const { data, error } = await fetchAll((from, to) =>
+    admin
+      .from("user_subscriptions")
+      .select("last_event_at")
+      .gte("last_event_at", start.toISOString())
+      .range(from, to)
+  )
 
   if (error) throw new Error("Erro ao carregar dados de assinaturas.")
 
-  return groupByPeriod((data ?? []).map((r) => r.last_event_at ?? ""), period)
+  return groupByPeriod((data ?? []).map((r) => r.last_event_at ?? ""), period, start)
 }
 
 export async function getTrainingLevelDistribution(): Promise<LevelPoint[]> {
   const admin = await requireAdmin()
 
-  const { data, error } = await admin
-    .from("api.training")
-    .select("level")
+  const { data, error } = await fetchAll((from, to) =>
+    admin
+      .from("api.training")
+      .select("level")
+      .range(from, to)
+  )
 
   if (error) throw new Error("Erro ao carregar distribuição de níveis.")
 
