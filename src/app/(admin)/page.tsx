@@ -4,46 +4,38 @@ import { DashboardMetricCard } from "@/components/dashboard/dashboard-metric-car
 import { DashboardChartsSection } from "@/components/dashboard/dashboard-charts-section"
 import { DashboardTrainingLevelChart } from "@/components/dashboard/dashboard-training-level-chart"
 import { requireAdmin } from "@/lib/auth/require-admin"
+import { fetchAll } from "@/lib/supabase/fetch-all"
 
 async function getDashboardMetrics() {
   const admin = await requireAdmin()
 
   const now = new Date().toISOString()
 
-  const [usersResult, activeSubs, trainings] = await Promise.all([
+  const [usersResult, activeSubsResult] = await Promise.all([
     admin
       .from("user")
       .select("*", { count: "exact", head: true })
       .is("deleted_at", null),
     admin
       .from("user_subscriptions")
-      .select("user_id")
+      .select("*", { count: "exact", head: true })
       .eq("is_active", true)
       .or(`expiration_at.is.null,expiration_at.gt.${now}`),
-    admin
-      .from("api.training")
-      .select("user_uuid"),
   ])
 
   const totalUsers = usersResult.count ?? 0
+  const activeSubscriptions = activeSubsResult.count ?? 0
 
-  // Distinct non-deleted users with active subscription
-  const activeSubUserIds = [...new Set((activeSubs.data ?? []).map((s) => s.user_id).filter(Boolean))]
-  const { count: activeSubscriptions } = activeSubUserIds.length
-    ? await admin
-        .from("user")
-        .select("*", { count: "exact", head: true })
-        .is("deleted_at", null)
-        .in("id", activeSubUserIds as string[])
-    : { count: 0 }
+  const { data: trainingsData } = await fetchAll((from, to) =>
+    admin.from("api.training").select("user_uuid").range(from, to)
+  )
 
-  // Distinct users with training → subtract from total
   const distinctUsersWithTraining = new Set(
-    (trainings.data ?? []).map((t) => t.user_uuid).filter(Boolean)
+    (trainingsData ?? []).map((t) => t.user_uuid).filter(Boolean)
   ).size
   const usersWithoutTraining = Math.max(0, totalUsers - distinctUsersWithTraining)
 
-  return { totalUsers, activeSubscriptions: activeSubscriptions ?? 0, usersWithoutTraining }
+  return { totalUsers, activeSubscriptions, usersWithoutTraining }
 }
 
 export default async function DashboardPage() {
