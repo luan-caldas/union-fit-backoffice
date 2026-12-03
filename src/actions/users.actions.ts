@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { requireAdmin } from "@/lib/auth/require-admin"
 import type { Json } from "@/lib/supabase/database.types"
+import { fetchAll } from "@/lib/supabase/fetch-all"
 
 export type UserWithSubscription = {
   id: string
@@ -59,10 +60,13 @@ function toIlikePattern(term: string) {
   return `"%${quoted}%"`
 }
 
+export type UsersFilter = "active-subscription" | "no-training"
+
 export async function getUsers(params: {
   page: number
   pageSize: number
   search?: string
+  filter?: UsersFilter
 }): Promise<UsersPage> {
   const admin = await requireAdmin()
 
@@ -81,6 +85,134 @@ export async function getUsers(params: {
     const filters = [`name.ilike.${pattern}`, `email.ilike.${pattern}`]
     if (UUID_RE.test(search)) filters.push(`id.eq.${search}`)
     query = query.or(filters.join(","))
+  }
+
+  if (params.filter === "active-subscription") {
+    const now = new Date().toISOString()
+    const { data: subs } = await fetchAll((rangeFrom, rangeTo) =>
+      admin
+        .from("user_subscriptions")
+        .select("user_id")
+        .eq("is_active", true)
+        .or(`expiration_at.is.null,expiration_at.gt.${now}`)
+        .range(rangeFrom, rangeTo)
+    )
+    const activeIds = new Set(
+      (subs ?? []).map((s) => s.user_id).filter(Boolean) as string[]
+    )
+
+    if (activeIds.size === 0) return { users: [], total: 0 }
+
+    let baseQuery = admin
+      .from("user")
+      .select("id, name, email, image_profile, deleted_at")
+      .is("deleted_at", null)
+
+    if (search) {
+      const pattern = toIlikePattern(search)
+      const filters = [`name.ilike.${pattern}`, `email.ilike.${pattern}`]
+      if (UUID_RE.test(search)) filters.push(`id.eq.${search}`)
+      baseQuery = baseQuery.or(filters.join(","))
+    }
+
+    const { data: allUsers } = await fetchAll((rangeFrom, rangeTo) =>
+      baseQuery.range(rangeFrom, rangeTo)
+    )
+
+    const filteredUsers = (allUsers ?? []).filter((u) => activeIds.has(u.id))
+    const total = filteredUsers.length
+    const paginated = filteredUsers
+      .sort(
+        (a, b) =>
+          (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id)
+      )
+      .slice(from, from + pageSize)
+
+    const pagedIds = paginated.map((u) => u.id)
+    const subsResult = pagedIds.length
+      ? await admin
+          .from("user_subscriptions")
+          .select(
+            "user_id, is_active, expiration_at, entitlement_id, last_event_type, last_event_at"
+          )
+          .in("user_id", pagedIds)
+      : { data: [], error: null }
+
+    if (subsResult.error) throw new Error("Erro ao carregar assinaturas.")
+
+    const subsMap = new Map(
+      (subsResult.data ?? []).map((s) => [s.user_id, s])
+    )
+
+    return {
+      total,
+      users: paginated.map((u) => ({
+        ...u,
+        user_subscriptions: subsMap.get(u.id) ?? null,
+      })),
+    }
+  }
+
+  if (params.filter === "no-training") {
+    const { data: trainings } = await fetchAll((rangeFrom, rangeTo) =>
+      admin.from("api.training").select("user_uuid").range(rangeFrom, rangeTo)
+    )
+    const withTraining = new Set(
+      (trainings ?? []).map((t) => t.user_uuid).filter(Boolean)
+    )
+
+    // Buscar todos os usuários não-deletados em memória para evitar URL gigante
+    // com centenas/milhares de UUIDs no .not("id","in",...)
+    let baseQuery = admin
+      .from("user")
+      .select("id, name, email, image_profile, deleted_at")
+      .is("deleted_at", null)
+
+    if (search) {
+      const pattern = toIlikePattern(search)
+      const filters = [`name.ilike.${pattern}`, `email.ilike.${pattern}`]
+      if (UUID_RE.test(search)) filters.push(`id.eq.${search}`)
+      baseQuery = baseQuery.or(filters.join(","))
+    }
+
+    const { data: allUsers } = await fetchAll((rangeFrom, rangeTo) =>
+      baseQuery.range(rangeFrom, rangeTo)
+    )
+
+    const usersWithoutTraining = (allUsers ?? []).filter(
+      (u) => !withTraining.has(u.id)
+    )
+    const total = usersWithoutTraining.length
+    const paginated = usersWithoutTraining
+      .sort(
+        (a, b) =>
+          (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id)
+      )
+      .slice(from, from + pageSize)
+
+    const pagedIds = paginated.map((u) => u.id)
+    const subsResult = pagedIds.length
+      ? await admin
+          .from("user_subscriptions")
+          .select(
+            "user_id, is_active, expiration_at, entitlement_id, last_event_type, last_event_at"
+          )
+          .in("user_id", pagedIds)
+      : { data: [], error: null }
+
+    if (subsResult.error) throw new Error("Erro ao carregar assinaturas.")
+
+    const subsMap = new Map(
+      (subsResult.data ?? []).map((s) => [s.user_id, s])
+    )
+
+    return {
+      total,
+      users: paginated.map((u) => ({
+        ...u,
+        user_subscriptions: subsMap.get(u.id) ?? null,
+      })),
+    }
   }
 
   const usersResult = await query
