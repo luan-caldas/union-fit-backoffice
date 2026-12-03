@@ -11,6 +11,11 @@ export type TimeSeriesPoint = {
   value: number
 }
 
+export type ChartBundle = {
+  trainings: TimeSeriesPoint[]
+  subscriptions: TimeSeriesPoint[]
+}
+
 export type LevelPoint = {
   level: string
   label: string
@@ -103,38 +108,42 @@ function groupByPeriod(dates: string[], period: ChartPeriod, start: Date): TimeS
 // api.training.level stores the display label directly (not the Level enum)
 const LEVEL_ORDER = ["Iniciante", "Intermediário", "Avançado"]
 
-export async function getNewTrainingsChart(period: ChartPeriod): Promise<TimeSeriesPoint[]> {
+export async function getChartBundle(period: ChartPeriod): Promise<ChartBundle> {
   const admin = await requireAdmin()
   const start = startOfPeriod(period)
 
-  const { data, error } = await fetchAll((from, to) =>
-    admin
-      .from("api.training")
-      .select("created_at")
-      .gte("created_at", start.toISOString())
-      .range(from, to)
-  )
+  const [trainingsResult, subscriptionsResult] = await Promise.all([
+    fetchAll((from, to) =>
+      admin
+        .from("api.training")
+        .select("created_at")
+        .gte("created_at", start.toISOString())
+        .range(from, to)
+    ),
+    fetchAll((from, to) =>
+      admin
+        .from("user_subscriptions")
+        .select("last_event_at")
+        .gte("last_event_at", start.toISOString())
+        .range(from, to)
+    ),
+  ])
 
-  if (error) throw new Error("Erro ao carregar dados de treinos.")
+  if (trainingsResult.error) throw new Error("Erro ao carregar dados de treinos.")
+  if (subscriptionsResult.error) throw new Error("Erro ao carregar dados de assinaturas.")
 
-  return groupByPeriod((data ?? []).map((r) => r.created_at ?? ""), period, start)
-}
-
-export async function getNewSubscriptionsChart(period: ChartPeriod): Promise<TimeSeriesPoint[]> {
-  const admin = await requireAdmin()
-  const start = startOfPeriod(period)
-
-  const { data, error } = await fetchAll((from, to) =>
-    admin
-      .from("user_subscriptions")
-      .select("last_event_at")
-      .gte("last_event_at", start.toISOString())
-      .range(from, to)
-  )
-
-  if (error) throw new Error("Erro ao carregar dados de assinaturas.")
-
-  return groupByPeriod((data ?? []).map((r) => r.last_event_at ?? ""), period, start)
+  return {
+    trainings: groupByPeriod(
+      trainingsResult.data.map((r) => r.created_at ?? ""),
+      period,
+      start
+    ),
+    subscriptions: groupByPeriod(
+      subscriptionsResult.data.map((r) => r.last_event_at ?? ""),
+      period,
+      start
+    ),
+  }
 }
 
 export async function getTrainingLevelDistribution(): Promise<LevelPoint[]> {

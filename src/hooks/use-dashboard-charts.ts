@@ -2,9 +2,9 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import {
-  getNewTrainingsChart,
-  getNewSubscriptionsChart,
+  getChartBundle,
   getTrainingLevelDistribution,
+  type ChartBundle,
   type ChartPeriod,
 } from "@/actions/dashboard.actions"
 
@@ -12,19 +12,21 @@ export type { ChartPeriod }
 
 export function useNewTrainingsChart(period: ChartPeriod) {
   return useQuery({
-    queryKey: ["dashboard-trainings-chart", period],
-    queryFn: () => getNewTrainingsChart(period),
+    queryKey: ["dashboard-charts", period],
+    queryFn: () => getChartBundle(period),
     placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
+    select: (d: ChartBundle) => d.trainings,
   })
 }
 
 export function useNewSubscriptionsChart(period: ChartPeriod) {
   return useQuery({
-    queryKey: ["dashboard-subscriptions-chart", period],
-    queryFn: () => getNewSubscriptionsChart(period),
+    queryKey: ["dashboard-charts", period],
+    queryFn: () => getChartBundle(period),
     placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
+    select: (d: ChartBundle) => d.subscriptions,
   })
 }
 
