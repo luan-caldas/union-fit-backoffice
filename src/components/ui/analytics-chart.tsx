@@ -67,7 +67,8 @@ export function dotColor(i: number, n: number, overrides?: string[]) {
 }
 
 export function fmtDate(s: string) {
-  return new Date(`${s}T00:00:00`).toLocaleDateString("en-US", {
+  const normalized = s.length === 7 ? `${s}-01` : s
+  return new Date(`${normalized}T00:00:00`).toLocaleDateString("en-US", {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -245,7 +246,7 @@ export interface AnalyticsLineChartProps {
 }
 
 export function AnalyticsLineChart({
-  data = DEFAULT_DATA,
+  data = [] as AnalyticsDataPoint[],
   gradientStops = DEFAULT_GRADIENT,
   dotColors,
   gridLines = 5,
@@ -288,6 +289,7 @@ export function AnalyticsLineChart({
   }, [])
 
   const points = useMemo(() => {
+    if (data.length === 0) return []
     const vs = data.map((d) => d.value)
     const mn = Math.min(...vs),
       mx = Math.max(...vs),
